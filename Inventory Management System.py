@@ -1,43 +1,40 @@
 import tkinter as tk
+import json
+from pathlib import Path
 import tkinter.messagebox
 from tkinter import ttk
 
-datafile='Inventorydata.txt'
-inventory={}
+datafile = Path(__file__).with_name('Inventory data.txt')
+inventory = {}
 
 
 def save_inventory():
-    file=open(datafile,'w')
-    for itemid in inventory:
-        details=inventory[itemid]
-        file.write(itemid+'\n')
-        file.write(details['name']+'\n')
-        file.write(str(details['qty'])+'\n')
-        file.write(str(details['price'])+'\n')
-        file.write(details['category']+'\n')
-    file.close()
+    """Persist inventory as JSON so text fields are stored safely."""
+    try:
+        with datafile.open('w', encoding='utf-8') as file:
+            json.dump(inventory, file, indent=4)
+    except OSError as error:
+        tkinter.messagebox.showerror('File Error', f'Could not save inventory: {error}')
+
 
 def load_inventory():
+    """Load saved inventory; start empty if the file is new or empty."""
     global inventory
-    file=open(datafile,'a')
-    file.close()
-    file=open(datafile,'r')
-    inventory={}
-    while True:
-        itemid=file.readline()
-        if itemid=='':
-            break
-        name=file.readline()
-        qty=file.readline()
-        price=file.readline()
-        category=file.readline()
-        itemid=itemid[:-1]
-        name=name[:-1]
-        qty=qty[:-1]
-        price=price[:-1]
-        category=category[:-1]
-        inventory[itemid]={'name':name,'qty':int(qty),'price':float(price),'category':category}
-    file.close()
+    try:
+        if not datafile.exists() or datafile.stat().st_size == 0:
+            inventory = {}
+            return
+        with datafile.open('r', encoding='utf-8') as file:
+            loaded = json.load(file)
+        if not isinstance(loaded, dict):
+            raise ValueError('Inventory file must contain a JSON object.')
+        inventory = loaded
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as error:
+        inventory = {}
+        tkinter.messagebox.showwarning(
+            'Inventory File Warning',
+            f'Could not read saved inventory. Starting with an empty inventory.\\n{error}'
+        )
 
 
 def sort_key_id(pair):
@@ -84,17 +81,30 @@ def add_item():
     price=e4.get()
     category=category_box.get()
 
-    if itemid=='' or name=='' or qty=='' or price=='' or category=='':
-        tkinter.messagebox.showerror('Error','Please fill in all the fields')
+    itemid = itemid.strip()
+    name = name.strip()
+    if not itemid or not name or not qty or not price or not category:
+        tkinter.messagebox.showerror('Error', 'Please fill in all the fields')
+        return
+
+    try:
+        quantity = int(qty)
+        item_price = float(price)
+        if quantity <= 0 or item_price < 0:
+            raise ValueError
+    except ValueError:
+        tkinter.messagebox.showerror('Invalid Input',
+            'Quantity must be a positive whole number and price cannot be negative.')
         return
 
     if itemid in inventory:
-        old_qty=inventory[itemid]['qty']
-        new_qty=old_qty+int(qty)
-        inventory[itemid]={'name':name,'qty':new_qty,'price':float(price),'category':category}
-        tkinter.messagebox.showinfo('Updated','Item already existed, quantity restocked')
+        inventory[itemid]['qty'] += quantity
+        inventory[itemid]['name'] = name
+        inventory[itemid]['price'] = item_price
+        inventory[itemid]['category'] = category
+        tkinter.messagebox.showinfo('Updated', 'Item already existed; quantity restocked.')
     else:
-        inventory[itemid]={'name':name,'qty':int(qty),'price':float(price),'category':category}
+        inventory[itemid] = {'name': name, 'qty': quantity, 'price': item_price, 'category': category}
 
     save_inventory()
     showitems()
